@@ -1,6 +1,6 @@
 ---
 name: cosmic-desktop-customizer
-description: Use when customizing the COSMIC desktop on Pop!_OS (or another distro running COSMIC) — COSMIC Files right-click context actions, keyboard shortcuts, panel/dock layout and applets, theme and dark mode, tiling and window rules, compositor/input settings, autostart apps. Covers COSMIC 1.x (Pop!_OS 24.04+), which stores settings as RON files under ~/.config/cosmic, not in gsettings/dconf.
+description: Use when customizing the COSMIC desktop on Pop!_OS (or another distro running COSMIC) — COSMIC Files right-click context actions, desktop icons and app launchers, keyboard shortcuts, panel/dock layout and applets, theme and dark mode, tiling and window rules, compositor/input settings, autostart apps. Covers COSMIC 1.x (Pop!_OS 24.04+), which stores settings as RON files under ~/.config/cosmic, not in gsettings/dconf.
 ---
 
 # COSMIC Desktop Customizer (Pop!_OS)
@@ -43,7 +43,7 @@ ls /usr/share/cosmic/<config-id>/v1/
 
 ## Safety boundaries
 
-- Everything this skill changes lives under `~/.config/cosmic`, `~/.config/autostart`, `~/.config/mimeapps.list`, or `~/.local/share/applications` (plus backups written to `~`). No `sudo` is needed, except to `apt install` an optional helper (`wl-clipboard`, `libnotify-bin`, `wev`); ask first, naming the package and why. Never edit `/usr/share/cosmic`.
+- Everything this skill changes lives under `~/.config/cosmic`, `~/.config/autostart`, `~/.config/mimeapps.list`, `~/.local/share/applications`, `~/.local/share/icons`, or the Desktop folder (plus backups written to `~`). No `sudo` is needed, except to `apt install` an optional helper (`wl-clipboard`, `libnotify-bin`, `wev`); ask first, naming the package and why. Never edit `/usr/share/cosmic`.
 - Back up before editing. For a single key, copy the file (or record that it didn't exist, which means "default"). For a broader change, back up the whole component:
   ```
   tar czf ~/cosmic-backup-$(date +%Y%m%d-%H%M%S)-<config-id>.tgz -C ~/.config/cosmic <config-id>
@@ -227,6 +227,44 @@ Exec=/path/to/command
 - Custom launcher entries (to show in the app library/launcher, pin to the dock, or appear in "Open With"): put a `.desktop` file in `~/.local/share/applications/`, then `update-desktop-database ~/.local/share/applications`. For "Open With", include `MimeType=` and an `Exec=` with `%F` or `%U`.
 - Pinned dock apps: `com.system76.CosmicAppList/v1/favorites`, a list of app IDs (the `.desktop` filename without `.desktop`).
 - Default apps: `xdg-mime default <app>.desktop <mime/type>` (writes `~/.config/mimeapps.list`); Settings → Applications → Default Applications is the GUI.
+
+## Workflow: desktop icons (launchers on the desktop)
+
+COSMIC draws the desktop with COSMIC Files (the `cosmic-files-applet` process), which shows whatever is in the XDG Desktop folder. A desktop icon for an app is a `.desktop` file in that folder.
+
+1. Find the Desktop folder (don't assume `~/Desktop`; it's translated in some locales), and check desktop content is turned on:
+   ```
+   grep XDG_DESKTOP_DIR ~/.config/user-dirs.dirs
+   cat ~/.config/cosmic/com.system76.CosmicFiles/v1/desktop 2>/dev/null   # want show_content: true
+   ```
+   `show_content` defaults to `true`. If it's `false`, the desktop shows no files at all (Settings → Desktop → Desktop shows the same options); changing it is a `desktop` struct edit, so keep the other fields (`grid_spacing`, `icon_size`, `show_mounted_drives`, `show_trash`) as they are.
+2. Write the launcher to `~/.local/share/applications/<app-id>.desktop` first, so the app also shows in the launcher and app library and can be pinned to the dock. Then copy it to the Desktop folder. Don't overwrite an existing file with the same name there.
+   ```
+   [Desktop Entry]
+   Type=Application
+   Name=My App
+   Exec="/home/<user>/apps/MyApp/myapp" %F
+   Path=/home/<user>/apps/MyApp
+   Icon=myapp
+   Terminal=false
+   StartupNotify=true
+   StartupWMClass=MyApp
+   Categories=Development;
+   ```
+   - Use absolute paths. `~` and `$HOME` are not expanded in `Exec=`, `Path=` or `Icon=`. Quote an `Exec=` path that contains spaces.
+   - `%F` lets files be dropped on the icon or opened with the app. Leave it out for apps that don't take file arguments.
+   - `StartupWMClass` should match the window's app ID, or the dock shows a second, generic icon for the running window. For Electron apps it's usually the `productName` (or `desktopName`) from the app's `package.json`. If the app ships a `.desktop` file of its own, copy the value from there.
+   - Check it: `desktop-file-validate <file>` (hints are fine; errors aren't), then `update-desktop-database ~/.local/share/applications`.
+3. Icons: `Icon=` takes either an absolute path to a PNG/SVG, or a theme icon name. For a name, put the image at `~/.local/share/icons/hicolor/<size>x<size>/apps/<name>.png` (or `scalable/apps/<name>.svg`). Where to find an image for an app that was unpacked from a tarball:
+   - Look in the app folder for `*.png`, `*.svg`, `*.ico` (`find <dir> -maxdepth 4 -iname '*.png' -o -iname '*.svg' -o -iname '*.ico'`). Electron apps often have `resources/app.asar.unpacked/icon.ico` or `resources/app/*.png`.
+   - A Windows `.ico` file often has a 256×256 PNG stored inside it. That frame can be written out as-is with a few lines of Python (read the 6-byte header and 16-byte directory entries; a frame whose data starts with `\x89PNG` is a complete PNG). No ImageMagick needed.
+   - If there's no image, use a generic theme icon such as `application-x-executable`.
+4. COSMIC Files opens a `.desktop` file by launching the app. It doesn't require the file to be executable and shows no "trust this launcher" prompt. `chmod +x` is still worth doing for other file managers. A plain executable (not a `.desktop` file) on the desktop also runs when opened; if it isn't executable, Files offers "Set as executable and launch".
+5. Verify: the icon should appear on the desktop within a second or two. Ask the user to double-click it, and to check the running window groups with the right dock icon (if not, fix `StartupWMClass`).
+
+Things to point out:
+- If the app later updates into a different folder (some tarballs unpack to a versioned directory), the `Exec=` and `Path=` lines need updating.
+- Filenames on the desktop are visible to anyone who can see the screen. If one looks like a secret (an API key or a token such as `ghp_...`), tell the user without repeating the value.
 
 ## When something breaks
 

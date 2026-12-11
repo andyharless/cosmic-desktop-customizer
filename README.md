@@ -17,6 +17,7 @@ Ask Claude things like:
 - "Show seconds in the clock" / "use a 24-hour clock"
 - "Make Caps Lock an extra Escape" / "turn on focus-follows-mouse"
 - "Never tile the Calculator window"
+- "Put an icon on my desktop that launches ~/apps/MyApp/myapp"
 - "Run this script automatically when I log in"
 
 Claude follows the skill's workflows: check the COSMIC version, find the right config key, back up first, write the complete value, and verify the change took effect.
@@ -34,12 +35,12 @@ For a project-local install instead of a global one, clone into `.claude/skills/
 ## What it won't do without asking
 
 - Any `sudo apt install` is called out and confirmed first (only needed for optional helpers such as `wl-clipboard`, `libnotify-bin`, `wev`).
-- Nothing is edited outside `~/.config/cosmic`, `~/.config/autostart`, `~/.config/mimeapps.list`, or `~/.local/share/applications` (apart from backup files written to your home directory). System defaults in `/usr/share/cosmic` are never touched.
+- Nothing is edited outside `~/.config/cosmic`, `~/.config/autostart`, `~/.config/mimeapps.list`, `~/.local/share/applications`, `~/.local/share/icons`, or your Desktop folder (apart from backup files written to your home directory). System defaults in `/usr/share/cosmic` are never touched.
 - Config is backed up before it's changed, so it can be restored.
 
 ## Scope
 
-COSMIC desktop and COSMIC Files behavior: context actions, shortcuts, panel/dock, theme, tiling and window rules, input, autostart, launchers. If you're in a GNOME session on Pop!_OS or Ubuntu, use [gnome-desktop-customizer](https://github.com/andyharless/gnome-desktop-customizer) instead.
+COSMIC desktop and COSMIC Files behavior: context actions, desktop icons, shortcuts, panel/dock, theme, tiling and window rules, input, autostart, launchers. If you're in a GNOME session on Pop!_OS or Ubuntu, use [gnome-desktop-customizer](https://github.com/andyharless/gnome-desktop-customizer) instead.
 
 ## Contributing
 
