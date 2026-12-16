@@ -2,6 +2,15 @@
 
 All notable changes to this skill are recorded here. The format is loosely based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The repo has no version numbers yet, so entries are grouped by date.
 
+## 2026-12-16 — Auto-mount drives
+
+### Added
+- **SKILL.md:** A workflow for mounting drives automatically when they're attached (at boot or when plugged in later, with or without a login), with no errors or boot delay when they're absent. It uses `/etc/fstab` lines with `noauto,nofail`, plus a udev rule that tells systemd to mount the drive when it appears. It explains why that combination beats plain `nofail` or `x-systemd.automount`, and covers filesystem options for NTFS, exFAT and ext4, switching a mounted drive over without a reboot, verifying, and undoing. Written after setting this up for two USB NTFS Chia plot drives on Pop!_OS 24.04 / COSMIC 1.12 (systemd 255).
+- **SKILL.md:** Notes that `systemctl status` exits non-zero while a unit is still activating, which ends a `set -e` script early, and that `udevadm verify` checks a rules file.
+
+### Changed
+- **SKILL.md, README.md:** The safety rules now describe the one exception to "no system files": the auto-mount workflow edits `/etc/fstab` and `/etc/udev/rules.d/`, only after a backup, the user's explicit yes, and with the user typing their own sudo password. The skill description mentions auto-mounting drives.
+
 ## 2026-12-11 — Desktop icons
 
 ### Added

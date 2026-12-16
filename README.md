@@ -18,6 +18,7 @@ Ask Claude things like:
 - "Make Caps Lock an extra Escape" / "turn on focus-follows-mouse"
 - "Never tile the Calculator window"
 - "Put an icon on my desktop that launches ~/apps/MyApp/myapp"
+- "Mount my backup drive whenever it's plugged in, even before I log in"
 - "Run this script automatically when I log in"
 
 Claude follows the skill's workflows: check the COSMIC version, find the right config key, back up first, write the complete value, and verify the change took effect.
@@ -34,13 +35,14 @@ For a project-local install instead of a global one, clone into `.claude/skills/
 
 ## What it won't do without asking
 
+- The drive auto-mount workflow is the only one that changes system files (`/etc/fstab` and a udev rule). Claude backs up `/etc/fstab`, shows you the exact lines, waits for your yes, and you run the change yourself with your own sudo password. An undo script is written alongside.
 - Any `sudo apt install` is called out and confirmed first (only needed for optional helpers such as `wl-clipboard`, `libnotify-bin`, `wev`).
-- Nothing is edited outside `~/.config/cosmic`, `~/.config/autostart`, `~/.config/mimeapps.list`, `~/.local/share/applications`, `~/.local/share/icons`, or your Desktop folder (apart from backup files written to your home directory). System defaults in `/usr/share/cosmic` are never touched.
+- Nothing is edited outside `~/.config/cosmic`, `~/.config/autostart`, `~/.config/mimeapps.list`, `~/.local/share/applications`, `~/.local/share/icons`, or your Desktop folder (apart from backup files written to your home directory, and the auto-mount workflow above). System defaults in `/usr/share/cosmic` are never touched.
 - Config is backed up before it's changed, so it can be restored.
 
 ## Scope
 
-COSMIC desktop and COSMIC Files behavior: context actions, desktop icons, shortcuts, panel/dock, theme, tiling and window rules, input, autostart, launchers. If you're in a GNOME session on Pop!_OS or Ubuntu, use [gnome-desktop-customizer](https://github.com/andyharless/gnome-desktop-customizer) instead.
+COSMIC desktop and COSMIC Files behavior: context actions, desktop icons, auto-mounting drives, shortcuts, panel/dock, theme, tiling and window rules, input, autostart, launchers. If you're in a GNOME session on Pop!_OS or Ubuntu, use [gnome-desktop-customizer](https://github.com/andyharless/gnome-desktop-customizer) instead.
 
 ## Contributing
 

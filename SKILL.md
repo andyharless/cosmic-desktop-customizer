@@ -1,6 +1,6 @@
 ---
 name: cosmic-desktop-customizer
-description: Use when customizing the COSMIC desktop on Pop!_OS (or another distro running COSMIC) — COSMIC Files right-click context actions, desktop icons and app launchers, keyboard shortcuts, panel/dock layout and applets, theme and dark mode, tiling and window rules, compositor/input settings, autostart apps. Covers COSMIC 1.x (Pop!_OS 24.04+), which stores settings as RON files under ~/.config/cosmic, not in gsettings/dconf.
+description: Use when customizing the COSMIC desktop on Pop!_OS (or another distro running COSMIC) — COSMIC Files right-click context actions, desktop icons and app launchers, auto-mounting drives when attached, keyboard shortcuts, panel/dock layout and applets, theme and dark mode, tiling and window rules, compositor/input settings, autostart apps. Covers COSMIC 1.x (Pop!_OS 24.04+), which stores settings as RON files under ~/.config/cosmic, not in gsettings/dconf.
 ---
 
 # COSMIC Desktop Customizer (Pop!_OS)
@@ -44,6 +44,7 @@ ls /usr/share/cosmic/<config-id>/v1/
 ## Safety boundaries
 
 - Everything this skill changes lives under `~/.config/cosmic`, `~/.config/autostart`, `~/.config/mimeapps.list`, `~/.local/share/applications`, `~/.local/share/icons`, or the Desktop folder (plus backups written to `~`). No `sudo` is needed, except to `apt install` an optional helper (`wl-clipboard`, `libnotify-bin`, `wev`); ask first, naming the package and why. Never edit `/usr/share/cosmic`.
+- The one exception is the drive auto-mount workflow, which edits `/etc/fstab` and adds a file under `/etc/udev/rules.d/`. For that: back up `/etc/fstab` first, show the user the exact lines, get an explicit yes, and have the user run the change themselves so they type their own sudo password. Write an undo script next to the apply script. Use `noauto,nofail` in every line added, so a mistake can't stop the system from booting.
 - Back up before editing. For a single key, copy the file (or record that it didn't exist, which means "default"). For a broader change, back up the whole component:
   ```
   tar czf ~/cosmic-backup-$(date +%Y%m%d-%H%M%S)-<config-id>.tgz -C ~/.config/cosmic <config-id>
@@ -265,6 +266,57 @@ COSMIC draws the desktop with COSMIC Files (the `cosmic-files-applet` process), 
 Things to point out:
 - If the app later updates into a different folder (some tarballs unpack to a versioned directory), the `Exec=` and `Path=` lines need updating.
 - Filenames on the desktop are visible to anyone who can see the screen. If one looks like a secret (an API key or a token such as `ghp_...`), tell the user without repeating the value.
+
+## Workflow: auto-mount drives when attached (system-level)
+
+Use this for "mount drive X whenever it's plugged in, even before I log in, and don't complain when it's missing": plot drives, backup disks, media libraries used by services. This is the one workflow that changes system files (`/etc/fstab`, `/etc/udev/rules.d/`), so follow the sudo rule under "Safety boundaries".
+
+Without any setup, COSMIC Files (through udisks) mounts removable drives at `/media/<user>/<label>`, but only after the user logs in. Anything that runs before login, or without a login (a Chia harvester, a backup timer, a media server), won't find the drive. If the user only needs the drive while logged in, say so: they may not need this at all.
+
+1. Identify each drive and where it mounts now:
+   ```
+   lsblk -o NAME,LABEL,PARTLABEL,UUID,FSTYPE,MOUNTPOINT,SIZE,TRAN
+   findmnt -o TARGET,SOURCE,FSTYPE,OPTIONS -S LABEL=<label>
+   grep -n -i '<label>' /etc/fstab
+   ```
+   Check whether the name is a filesystem label (`LABEL`) or a partition label (`PARTLABEL`); fstab needs the right one. If a drive isn't attached, ask the user to plug it in, or to confirm its label and filesystem type, rather than guessing.
+2. Keep the current mount point if anything depends on it. Check the configs of programs that use the drive (for Chia, `plot_directories` in `~/.chia/mainnet/config/config.yaml`). Reusing `/media/<user>/<label>` keeps those paths working and keeps the drive in the Files sidebar.
+3. Write one fstab line per drive, plus a udev rule that tells systemd to mount the drive when it appears:
+   ```
+   # /etc/fstab
+   LABEL=<label>  /media/<user>/<label>  <fstype>  <fs options>,nosuid,nodev,noauto,nofail,x-systemd.device-timeout=5s,x-gvfs-show  0  0
+   ```
+   ```
+   # /etc/udev/rules.d/90-<name>-mounts.rules
+   SUBSYSTEM=="block", ACTION=="add", ENV{ID_FS_LABEL}=="<label>", ENV{SYSTEMD_WANTS}+="<mount-unit>"
+   ```
+   - Get `<mount-unit>` from `systemd-escape --path --suffix=mount /media/<user>/<label>` (for example `media-andy-chia31.mount`). Escape a label containing spaces or dashes this way too, rather than writing the name by hand.
+   - Filesystem options, to keep the files owned by the user: NTFS `ntfs3` with `uid=<uid>,gid=<gid>,iocharset=utf8,prealloc` (copy the options udisks uses now, from `findmnt`), exFAT `exfat` with `uid=,gid=,umask=022`, and ext4/btrfs with `defaults` (ownership comes from the files on the drive). Get the IDs with `id -u` and `id -g`. `findmnt --verify` warns "ntfs3 does not match with on-disk ntfs"; that's only a difference in driver name and is harmless.
+   - udev syntax: `==` to match, `+=` to add, and double quotes only. udev rejects a line written with single quotes, and only logs the error (`udevadm verify <file>` checks a rules file, on systemd 254 and newer).
+   - `x-gvfs-show` keeps the drive visible in the Files sidebar.
+4. Why this combination, if the user asks or suggests something simpler:
+   - `noauto` with the udev rule: systemd mounts the drive whenever it appears (at boot, or when plugged in later), with or without a login. When the drive is absent, nothing tries to mount it, so there's no failed unit, no timeout and no boot delay.
+   - Plain `nofail` (no `noauto`, no udev rule): mounts at boot if the drive is present, but doesn't mount a drive plugged in after boot, and an absent drive waits out the device timeout during boot.
+   - `x-systemd.automount`: mounts when a path is accessed. If something scans the path regularly (Chia checks plot directories every couple of minutes), each scan of a missing drive stalls for the timeout and leaves a failed unit.
+5. Back up first, show the user the exact lines, and get a yes. Then have the user run the change in a terminal, where they type their own sudo password (Claude can't type it; open a Terminal-panel tab if the app has one, and tell them to click in it before typing). A small script does it in one step, so the user has one command to run. Write an undo script next to it. The apply script should:
+   ```
+   cp -a /etc/fstab /etc/fstab.bak-<name>-$(date +%Y%m%d-%H%M%S)
+   grep -q 'LABEL=<label>' /etc/fstab || cat fstab-lines.txt >> /etc/fstab
+   install -m 644 90-<name>-mounts.rules /etc/udev/rules.d/
+   findmnt --verify --tab-file /etc/fstab
+   systemctl daemon-reload && udevadm control --reload
+   ```
+   To switch a drive that's mounted now over to systemd without a reboot, unmount it and replay the udev event: `umount /media/<user>/<label>`, then `udevadm trigger --action=add --subsystem-match=block --sysname-match=<dev>` (for example `sda2`) and `udevadm settle`. Warn the user first that anything using the drive loses it for a few seconds.
+   - Under `set -e`, don't use `systemctl status` as a check: it exits non-zero while a unit is still "activating", which stops the script partway. Use `systemctl is-active <unit> || true`, or put `|| true` after it.
+6. Verify:
+   ```
+   systemctl is-active <mount-unit>
+   findmnt -o TARGET,SOURCE,FSTYPE,OPTIONS /media/<user>/<label>
+   systemctl --failed --no-legend
+   journalctl -b -u <mount-unit> --no-pager | tail
+   ```
+   Then check that the program using the drive sees it again. For Chia, the harvester log (`~/.chia/mainnet/log/debug.log`) shows "Total N plots"; the count should return to what it was before. Ask the user to test with a drive missing: unplug it, run `systemctl --failed` (it should list nothing), then plug it back in and check it mounts within a few seconds.
+7. Tell the user where the fstab backup is, and how to undo: the undo script, which removes the fstab lines and the rule file, then runs `systemctl daemon-reload` and `udevadm control --reload`. After undoing, COSMIC Files goes back to mounting the drive after login.
 
 ## When something breaks
 
